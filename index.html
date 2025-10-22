@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title> PASSWORD CHECKER WITH SCORE</title>
+  <style>
+    /* prevent children from overflowing flex/grid containers and ensure consistent sizing */
+    *, *::before, *::after { box-sizing: border-box; }
+    .col { min-width: 0; }
+    .grid > .card { min-width: 0; }
+    :root{
+      --bg: #0f1724;
+      --card: #0b1220;
+      --muted: #9aa4b2;
+      --good: #16a34a;
+      --strong: #059669;
+      --ok: #f59e0b;
+      --bad: #ef4444;
+      --glass: rgba(255,255,255,0.03);
+    }
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Arial;background:linear-gradient(180deg,#071028 0%, #081126 100%);color:#e6eef6}
+    .wrap{max-width:820px;margin:36px auto;padding:28px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:12px;box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+    h1{margin:0 0 10px;font-size:20px}
+    p.lead{margin:0 0 20px;color:var(--muted)}
+    .row{display:flex;gap:18px;align-items:flex-start}
+    .col{flex:1}
+    label{display:block;font-size:13px;margin-bottom:8px;color:var(--muted)}
+  input[type="password"]{width:100%;max-width:100%;padding:12px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.04);background:var(--glass);color:inherit;font-size:15px;outline:none;box-sizing:border-box}
+    .meter{height:14px;border-radius:8px;background:#0c1624;margin-top:12px;overflow:hidden;border:1px solid rgba(255,255,255,0.02)}
+  .meter > div{height:100%;width:0%;transition:width .28s cubic-bezier(.2,.9,.2,1), background-color .18s linear; box-shadow: 0 0 0 transparent}
+    .meta{display:flex;gap:12px;align-items:center;margin-top:10px}
+    .score{font-weight:600}
+    .feedback{margin-top:14px;background:rgba(255,255,255,0.02);padding:12px;border-radius:8px;color:var(--muted)}
+    ul.checks{margin:12px 0 0;padding-left:18px;color:var(--muted)}
+    ul.checks li{margin:6px 0}
+    .badge{display:inline-block;padding:6px 8px;border-radius:999px;font-size:12px}
+    .small{font-size:13px;color:var(--muted)}
+    .footer{margin-top:18px;font-size:13px;color:var(--muted)}
+    .grid{display:grid;grid-template-columns:1fr 260px;gap:18px}
+    .card{background:rgba(255,255,255,0.02);padding:14px;border-radius:10px}
+    @media (max-width:880px){ .grid{grid-template-columns:1fr} }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>ONLINE PASSWORD CHECKER WITH SCORE</h1>
+    <p class="lead">Type a password below — immediate strength score, checks and friendly feedback.</p>
+
+    <div class="grid">
+      <div class="col card">
+        <label for="pw">Enter password</label>
+        <input id="pw" type="password" autocomplete="new-password" placeholder="Type password..." />
+
+        <div class="meter" aria-hidden><div id="meter-bar"></div></div>
+
+        <div class="meta">
+          <div class="score" id="score-text">Score: 0/100</div>
+          <div class="badge" id="rating-badge" style="background:transparent;color:var(--muted)">Very Weak</div>
+        </div>
+
+        <div class="feedback" id="feedback">
+          <strong>Feedback:</strong>
+          <div id="fb-list" class="small">Enter a password to get suggestions.</div>
+        </div>
+
+        <div style="margin-top:12px">
+          <label class="small">Checks</label>
+          <ul class="checks" id="checks">
+            <li id="chk-length">Length >= 8</li>
+            <li id="chk-lower">Has lowercase</li>
+            <li id="chk-upper">Has uppercase</li>
+            <li id="chk-digit">Has digit</li>
+            <li id="chk-symbol">Has symbol</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 10px">How score is calculated</h3>
+        <div class="small">
+          <ul style="margin:0 0 0 16px;padding:0">
+            <li>Length (8 → 15, 12+ best)</li>
+            <li>Character variety (lower/upper/digit/symbol)</li>
+            <li>Common password check</li>
+            <li>Repeated characters &amp; sequential patterns penalties</li>
+            <li>Rough entropy estimation</li>
+          </ul>
+        </div>
+
+        <div style="margin-top:12px">
+          <button id="clear-btn" style="padding:8px 10px;border-radius:8px;border:0;background:#0ea5a1;color:#042226;cursor:pointer">Clear</button>
+        </div>
+
+        <div class="footer">
+          <div style="margin-top:12px"><strong class="small">Estimated entropy:</strong> <span id="entropy-val">0.0</span> bits</div>
+          <div style="margin-top:6px" class="small">This is a client-side tool for guidance only. For production use prefer tested libraries (e.g., zxcvbn).</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function(){
+  const COMMON = new Set(['password','123456','123456789','qwerty','abc123','iloveyou','admin','welcome']);
+  const SEQ_PATTERNS = [
+    'abcdefghijklmnopqrstuvwxyz',
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+    '0123456789'
+  ];
+
+  const pwInput = document.getElementById('pw');
+  const meterBar = document.getElementById('meter-bar');
+  const scoreText = document.getElementById('score-text');
+  const ratingBadge = document.getElementById('rating-badge');
+  const fbList = document.getElementById('fb-list');
+  const entropyVal = document.getElementById('entropy-val');
+  const clearBtn = document.getElementById('clear-btn');
+
+  const checks = {
+    length: document.getElementById('chk-length'),
+    lower: document.getElementById('chk-lower'),
+    upper: document.getElementById('chk-upper'),
+    digit: document.getElementById('chk-digit'),
+    symbol: document.getElementById('chk-symbol')
+  };
+
+  function entropyEstimate(pw){
+    let charset = 0;
+    if (/[a-z]/.test(pw)) charset += 26;
+    if (/[A-Z]/.test(pw)) charset += 26;
+    if (/\d/.test(pw)) charset += 10;
+    if (/[^A-Za-z0-9]/.test(pw)) charset += 32;
+    if (charset === 0) return 0.0;
+    return pw.length * (Math.log2 ? Math.log2(charset) : Math.log(charset)/Math.log(2));
+  }
+
+  function hasSequential(pw, seq_len=4){
+    if (!pw) return false;
+    for (const seq of SEQ_PATTERNS){
+      for (let i=0;i<=seq.length-seq_len;i++){
+        const part = seq.substr(i, seq_len);
+        if (pw.includes(part) || pw.includes(part.split('').reverse().join(''))) return true;
+      }
+    }
+    return false;
+  }
+
+  function evaluate(pw){
+    if (!pw) return {
+      score: 0,
+      feedback: ['Password is empty'],
+      entropy: 0,
+      checks: { length: false, lower: false, upper: false, digit: false, symbol: false }
+    };
+    let score = 0;
+    const feedback = [];
+
+    // length scoring
+    const length = pw.length;
+    if (length >= 12) score += 30;
+    else if (length >= 8) score += 15;
+    else { score += 5; feedback.push('Make it longer: use at least 8 characters (12+ is better)'); }
+
+    // variety
+    const lower = /[a-z]/.test(pw);
+    const upper = /[A-Z]/.test(pw);
+    const digit = /\d/.test(pw);
+    const symbol = /[^A-Za-z0-9]/.test(pw);
+    const variety = [lower,upper,digit,symbol].filter(Boolean).length;
+  score += variety * 15;
+  if (variety < 4) feedback.push('Use a mix of uppercase, lowercase, digits, and symbols');
+
+    // common
+    if (COMMON.has(pw.toLowerCase())) {
+      score = Math.min(score, 10);
+      feedback.push('This is a very common password — avoid it');
+    }
+
+    // repeated chars
+    if (/(.)\1{3,}/.test(pw)) {
+      score -= 10;
+      feedback.push('Avoid repeated characters (e.g., "aaaa")');
+    }
+
+    // sequential
+    if (hasSequential(pw, 4)) {
+      score -= 10;
+      feedback.push('Avoid sequential characters (e.g., "abcd", "1234")');
+    }
+
+    // entropy
+    const ent = entropyEstimate(pw);
+    if (ent >= 60) score += 10;
+    else if (ent >= 40) score += 5;
+    else feedback.push(`Estimated entropy is low (${ent.toFixed(1)} bits) — increase length/variety`);
+
+    score = Math.max(0, Math.min(100, score));
+    if (feedback.length === 0) feedback.push('Good password — still prefer 12+ characters for high security');
+
+    return {score, feedback, entropy: ent, checks:{length: length>=8, lower, upper, digit, symbol}};
+  }
+
+  function ratingFromScore(score){
+    if (score >= 80) return 'Very Strong';
+    if (score >= 60) return 'Strong';
+    if (score >= 40) return 'Moderate';
+    if (score >= 20) return 'Weak';
+    return 'Very Weak';
+  }
+
+  function colorForScore(score){
+    if (score >= 80) return getComputedStyle(document.documentElement).getPropertyValue('--good').trim() || '#16a34a';
+    if (score >= 60) return getComputedStyle(document.documentElement).getPropertyValue('--strong').trim() || '#059669';
+    if (score >= 40) return getComputedStyle(document.documentElement).getPropertyValue('--ok').trim() || '#f59e0b';
+    return getComputedStyle(document.documentElement).getPropertyValue('--bad').trim() || '#ef4444';
+  }
+
+  function updateUI(){
+    const val = pwInput.value;
+    const res = evaluate(val);
+    meterBar.style.width = res.score + '%';
+    meterBar.style.backgroundColor = colorForScore(res.score);
+    scoreText.textContent = `Score: ${res.score}/100`;
+    // enforce that 'Strong'/'Very Strong' requires all 4 character types
+    let rating = ratingFromScore(res.score);
+    if ((rating === 'Strong' || rating === 'Very Strong') && !(res.checks.lower && res.checks.upper && res.checks.digit && res.checks.symbol)){
+      rating = 'Moderate';
+      // nudge feedback to show missing types
+      const missing = [];
+      if (!res.checks.lower) missing.push('lowercase');
+      if (!res.checks.upper) missing.push('uppercase');
+      if (!res.checks.digit) missing.push('digit');
+      if (!res.checks.symbol) missing.push('symbol');
+      if (missing.length) {
+        const hint = `To reach Strong, include: ${missing.join(', ')}`;
+        if (!res.feedback.includes(hint)) res.feedback.push(hint);
+      }
+    }
+    ratingBadge.textContent = rating;
+    ratingBadge.style.background = 'transparent';
+    ratingBadge.style.color = colorForScore(res.score);
+
+    fbList.innerHTML = '';
+    for (const f of res.feedback){
+      const div = document.createElement('div');
+      div.textContent = '• ' + f;
+      fbList.appendChild(div);
+    }
+
+    entropyVal.textContent = res.entropy.toFixed(1);
+
+    // checks
+    checks.length.textContent = 'Length >= 8';
+    checks.length.style.color = res.checks.length ? '' : 'var(--muted)';
+
+    checks.lower.textContent = 'Has lowercase';
+    checks.lower.style.color = res.checks.lower ? '' : 'var(--muted)';
+
+    checks.upper.textContent = 'Has uppercase';
+    checks.upper.style.color = res.checks.upper ? '' : 'var(--muted)';
+
+    checks.digit.textContent = 'Has digit';
+    checks.digit.style.color = res.checks.digit ? '' : 'var(--muted)';
+
+    checks.symbol.textContent = 'Has symbol';
+    checks.symbol.style.color = res.checks.symbol ? '' : 'var(--muted)';
+  }
+
+  pwInput.addEventListener('input', updateUI);
+  clearBtn.addEventListener('click', ()=>{ pwInput.value=''; pwInput.focus(); updateUI(); });
+
+  // initial
+  updateUI();
+})();
+</script>
+</body>
+</html>
